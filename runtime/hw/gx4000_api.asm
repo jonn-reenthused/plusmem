@@ -376,6 +376,8 @@ __gx4000_music_paused: equ __gx4000_runtime_ram_base + $A7D2
 __gx4000_text_palette_override_enabled: equ __gx4000_runtime_ram_base + $A7D3
 __gx4000_current_bank: equ __gx4000_runtime_ram_base + $A7D4
 __gx4000_font_prev_bank: equ __gx4000_runtime_ram_base + $A7D5
+__gx4000_text_highlight_ink: equ __gx4000_runtime_ram_base + $A7D6
+__gx4000_text_style_id: equ __gx4000_runtime_ram_base + $A7D7
 __gx4000_im2_table: equ __gx4000_runtime_ram_base + $A500
 __gx4000_im2_handler: equ __gx4000_runtime_ram_base + $A5A5
 
@@ -462,6 +464,10 @@ cpc_init:
 	ld (__gx4000_text_paper_ink), a
 	ld a, 13
 	ld (__gx4000_text_glyph_ink), a
+	ld a, 6
+	ld (__gx4000_text_highlight_ink), a
+	xor a
+	ld (__gx4000_text_style_id), a
 	ld a, 1
 	ld (__gx4000_text_palette_override_enabled), a
 	ld a, 6
@@ -2097,9 +2103,9 @@ cpc_text_print:
 
 ; =============================================================================
 ; cpc_text_print_at(uint8_t col, uint8_t row, const char* text)
-; High-level helper that clears the scratch line, positions the cursor,
-; writes the text, and renders it with the default glyph table, glyph size,
-; and screen base.
+; High-level helper that starts a fresh scratch line when the target row
+; changes or the caller writes from the current/earlier origin column,
+; then positions the cursor, writes the text, and renders it.
 ; Arguments:
 ;   __cpc_text_print_at_arg_0 = column in character cells
 ;   __cpc_text_print_at_arg_1 = row in character cells
@@ -2107,9 +2113,25 @@ cpc_text_print:
 ; =============================================================================
 cpc_text_print_at:
 	push af
+	push bc
 	push hl
 
+	ld hl, (__cpc_text_print_at_arg_1)
+	ld a, (__gx4000_text_origin_y)
+	cp l
+	jr nz, .clear_line
+
+	ld hl, (__cpc_text_print_at_arg_0)
+	ld b, l
+	ld a, (__gx4000_text_origin_x)
+	cp b
+	jr nc, .clear_line
+	jr .line_ready
+
+.clear_line:
 	call cpc_text_clear
+
+.line_ready:
 
 	ld hl, (__cpc_text_print_at_arg_0)
 	ld (__cpc_text_set_cursor_arg_0), hl
@@ -2132,6 +2154,7 @@ cpc_text_print_at:
 	call cpc_text_render_custom
 
 	pop hl
+	pop bc
 	pop af
 	ret
 
@@ -2331,6 +2354,7 @@ cpc_text_render_custom:
 	call __gx4000_mode0_overlay_pair
 	jr .glyph_col_mode0_store_asset
 .glyph_col_mode0_normal_asset:
+	call __gx4000_mode0_apply_text_style_pair
 	call __gx4000_mode0_encode_pair
 .glyph_col_mode0_store_asset:
 	ld (hl), a
@@ -2578,6 +2602,40 @@ __gx4000_mode0_decode_pair:
 	jr z, .decode_right_bit3_done
 	or $08
 .decode_right_bit3_done:
+	pop bc
+	ret
+
+__gx4000_text_style_map_nibble:
+	or a
+	ret z
+	ld a, 2
+	ret
+
+__gx4000_mode0_apply_text_style_pair:
+	push bc
+	ld c, a
+	ld a, (__gx4000_text_style_id)
+	or a
+	jr z, .done
+	ld a, c
+	and $F0
+	rrca
+	rrca
+	rrca
+	rrca
+	call __gx4000_text_style_map_nibble
+	rlca
+	rlca
+	rlca
+	rlca
+	ld b, a
+	ld a, c
+	and $0F
+	call __gx4000_text_style_map_nibble
+	or b
+	ld c, a
+.done:
+	ld a, c
 	pop bc
 	ret
 
@@ -2998,6 +3056,26 @@ __gx4000_text_palette_init:
 	out (c), a
 
 	ld bc, $7F04
+	out (c), c
+	out (c), a
+
+	ld a, (__gx4000_text_highlight_ink)
+	call __gx4000_palette_hw_from_firmware
+	or $40
+
+	ld bc, $7F05
+	out (c), c
+	out (c), a
+
+	ld bc, $7F06
+	out (c), c
+	out (c), a
+
+	ld bc, $7F07
+	out (c), c
+	out (c), a
+
+	ld bc, $7F08
 	out (c), c
 	out (c), a
 

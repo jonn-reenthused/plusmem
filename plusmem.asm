@@ -1,10 +1,10 @@
-; memory_test_cart/main.asm
-; Stage-resident GX4000/CPC+ RAM test worker.
-; RE:Enthused / Tonsomo Entertainment / Johnny Blanchard
+; Runtime-backed GX4000/CPC+ cartridge RAM tester.
+; Restores the stable staged/runtime path and keeps the tested banked-RAM logic.
 
 MT_PROFILE_GX4000       equ 2
 MT_SCREEN_MODE_0        equ 0
 MT_INK_WHITE            equ 13
+MT_INK_RED              equ 6
 
 MT_BANK_LIMIT_64K       equ 0
 MT_BANK_LIMIT_128K      equ 4
@@ -14,14 +14,40 @@ MT_MARKER_A             equ $69
 MT_MARKER_B             equ $96
 MT_ADDR_XOR_SEED        equ $5A
 
+txt_set_graphic equ $bb63
+gra_move_absolute equ $bbc0
+txt_set_matrix equ $bba8
+txt_set_m_table equ $bbab
+gra_wr_char equ $bbfc
+scr_set_mode equ $bc0e
+
 main:
 	call mt_init_runtime
+.loop:
 	call mt_run_suite
-.idle:
-	call mt_wait_rerun_press
 	call mt_wait_rerun_release
-	call mt_run_suite
-	jr .idle
+	call mt_wait_rerun_press
+	jr .loop
+
+SetPalette:
+	ld bc,$7fb8	;Page in PLUS registers	
+	out (c),c	;(ASIC rambank at &4000-&7FFF)
+	
+	ex de,hl	;Swap the palette to DE
+	ld hl,$6400	;start of CPC Plus Palette
+	
+	add a		;Double palette number (2 bytes per entry)
+	add l
+	ld l,a
+
+	ld (hl),e	;Write the palette data to the registers
+	inc hl
+	ld (hl),d
+ 
+	ex de,hl
+	ld bc,$7fa0	;Page out PLUS registers
+	out (c),c
+	ret
 
 mt_init_runtime:
 	ld hl, MT_PROFILE_GX4000
@@ -29,13 +55,15 @@ mt_init_runtime:
 	ld hl, MT_SCREEN_MODE_0
 	ld (__cpc_init_arg_1), hl
 	call cpc_init
-	ld hl, MT_INK_WHITE
-	ld (__cpc_text_set_ink_arg_0), hl
-	call cpc_text_set_ink
+	call SetPalette
+	ld a, MT_INK_WHITE
+	call mt_set_text_ink_a
 	ret
 
 mt_run_suite:
 	call cpc_text_clear
+	ld a, MT_INK_WHITE
+	call mt_set_text_ink_a
 	ld a, 1
 	ld e, 1
 	ld hl, mt_str_title
@@ -143,6 +171,93 @@ mt_space_pressed:
 	pop af
 	ret
 
+mt_set_text_ink_a:
+	push hl
+	ld l, a
+	ld h, 0
+	ld (__cpc_text_set_ink_arg_0), hl
+	call cpc_text_set_ink
+	pop hl
+	ret
+
+mt_hex_nibble_to_ascii:
+	and $0F
+	add a, '0'
+	cp ':'
+	jr c, .done
+	add a, 7
+.done:
+	ret
+
+mt_format_byte_hex_a:
+	push af
+	rrca
+	rrca
+	rrca
+	rrca
+	call mt_hex_nibble_to_ascii
+	ld (hl), a
+	inc hl
+	pop af
+	call mt_hex_nibble_to_ascii
+	ld (hl), a
+	ret
+
+mt_format_word_hex_de:
+	push af
+	ld a, d
+	call mt_format_byte_hex_a
+	inc hl
+	ld a, e
+	call mt_format_byte_hex_a
+	pop af
+	ret
+
+mt_prepare_failure_details:
+	ld de, (mt_failure_offset)
+	ld hl, mt_str_fail_addr_value + 4
+	call mt_format_word_hex_de
+	ld a, (mt_failure_expected)
+	ld hl, mt_str_fail_exp_value + 4
+	call mt_format_byte_hex_a
+	ld a, (mt_failure_actual)
+	ld hl, mt_str_fail_act_value + 4
+	call mt_format_byte_hex_a
+	ret
+
+mt_copy_string:
+	ld a, (hl)
+	ld (de), a
+	inc hl
+	inc de
+	or a
+	jr nz, mt_copy_string
+	ret
+
+mt_prepare_phase_line:
+	ld a, (mt_active_bank)
+	add a, '0'
+	ld (mt_str_phase_line + 9), a
+	ld hl, (mt_active_test_ptr)
+	ld de, mt_str_phase_line + 11
+	call mt_copy_string
+	ret
+
+mt_prepare_pass_line:
+	ld a, (mt_active_bank)
+	add a, '0'
+	ld (mt_str_pass_line + 10), a
+	ret
+
+mt_prepare_fail_line:
+	ld a, (mt_failure_bank)
+	add a, '0'
+	ld (mt_str_fail_line + 10), a
+	ld hl, (mt_failure_test_ptr)
+	ld de, mt_str_fail_line + 12
+	call mt_copy_string
+	ret
+
 mt_print_at:
 	push af
 	push de
@@ -178,7 +293,7 @@ mt_clear_results:
 	call mt_print_at
 	inc b
 	ld a, b
-	cp 21
+	cp 22
 	jr nz, .line_loop
 	ret
 
@@ -204,25 +319,10 @@ mt_render_detected_memory:
 mt_show_phase:
 	ld (mt_active_bank), a
 	ld (mt_active_test_ptr), hl
-	push hl
+	call mt_prepare_phase_line
 	ld a, 1
 	ld e, 6
-	ld hl, mt_str_blank
-	call mt_print_at
-	ld a, 1
-	ld e, 6
-	ld hl, mt_str_run_bank
-	call mt_print_at
-	ld a, (mt_active_bank)
-	add a, '0'
-	ld (mt_str_bank_digit), a
-	ld a, 10
-	ld e, 6
-	ld hl, mt_str_bank_digit
-	call mt_print_at
-	pop hl
-	ld a, 12
-	ld e, 6
+	ld hl, mt_str_phase_line
 	call mt_print_at
 	ret
 
@@ -281,8 +381,6 @@ mt_detect_memory:
 	call cpc_ram_bank_reset
 	ret
 
-; In: A = reference bank, B = candidate bank
-; Out: C = 1 if independent, 0 if aliased
 mt_detect_bank_independent_from_b:
 	push af
 	push bc
@@ -398,20 +496,10 @@ mt_test_bank:
 	call mt_run_walking_test
 	jr nc, .fail
 	pop af
+	call mt_prepare_pass_line
 	ld a, 1
-	ld e, 7
-	ld hl, mt_str_blank
-	call mt_print_at
-	ld a, 1
-	ld e, 7
-	ld hl, mt_str_pass_bank
-	call mt_print_at
-	ld a, (mt_active_bank)
-	add a, '0'
-	ld (mt_str_bank_digit), a
-	ld a, 11
-	ld e, 7
-	ld hl, mt_str_bank_digit
+	ld e, 8
+	ld hl, mt_str_pass_line
 	call mt_print_at
 	scf
 	ret
@@ -620,27 +708,59 @@ mt_run_walking_test:
 	ret
 
 mt_render_failure:
+	call mt_prepare_failure_details
+	call mt_prepare_fail_line
+	;ld a, MT_INK_WHITE
+	;call mt_set_text_ink_a
+	;ld a, 1
+	;ld e, 17
+	;ld hl, mt_str_blank
+	;call mt_print_at
+	;ld a, 1
+	;ld e, 18
+	;ld hl, mt_str_blank
+	;call mt_print_at
+	;ld a, 1
+	;ld e, 19
+	;ld hl, mt_str_blank
+	;call mt_print_at
+	;ld a, 1
+	;ld e, 20
+	;ld hl, mt_str_blank
+	;call mt_print_at
+	;ld a, 1
+	;ld e, 21
+	;ld hl, mt_str_blank
+	;call mt_print_at
 	ld a, 1
 	ld e, 17
-	ld hl, mt_str_fail_bank
+	ld a, MT_INK_RED
+	call mt_set_text_ink_a
+	ld hl, mt_str_fail_line
 	call mt_print_at
-	ld a, (mt_failure_bank)
-	add a, '0'
-	ld (mt_str_bank_digit), a
-	ld a, 11
+	ld a, MT_INK_WHITE
+	call mt_set_text_ink_a
+	ld a, 6
 	ld e, 17
-	ld hl, mt_str_bank_digit
-	call mt_print_at
-	ld a, 13
-	ld e, 17
-	ld hl, (mt_failure_test_ptr)
+	ld hl, mt_str_fail_line + 5
 	call mt_print_at
 	ld a, 1
 	ld e, 18
+	ld hl, mt_str_fail_addr_value
+	call mt_print_at
+	ld a, 1
+	ld e, 19
+	ld hl, mt_str_fail_exp_value
+	call mt_print_at
+	ld a, 1
+	ld e, 20
+	ld hl, mt_str_fail_act_value
+	call mt_print_at
+	ld a, 1
+	ld e, 21
 	ld hl, mt_str_press_start
 	call mt_print_at
 	ret
-
 
 mt_active_bank:
 	defb 0
@@ -688,23 +808,33 @@ mt_str_detected_128:
 	defb 'DETECTED RAM: 128K', 0
 mt_str_detected_256:
 	defb 'DETECTED RAM: 256K', 0
-mt_str_run_bank:
-	defb 'RUN BANK ', 0
-mt_str_pass_bank:
-	defb 'PASS BANK ', 0
-mt_str_fail_bank:
-	defb 'FAIL BANK ', 0
+mt_str_phase_line:
+	defb 'RUN BANK 0 '
+	defs 20, ' '
+	defb 0
+mt_str_pass_line:
+	defb 'PASS BANK 0', 0
+mt_str_fail_line:
+	defb 'FAIL BANK 0 '
+	defs 20, ' '
+	defb 0
 mt_str_all_passed:
 	defb 'ALL TESTS PASSED', 0
 mt_str_press_start:
 	defb 'PRESS BUTTON 1/2 OR SPACE', 0
 mt_str_test_zero:
-	defb 'ZERO', 0
+	defb 'ZERO   ', 0
 mt_str_test_ff:
-	defb 'ONES', 0
+	defb 'ONES   ', 0
 mt_str_test_chk:
 	defb 'CHECK', 0
 mt_str_test_addr:
-	defb 'ADDR', 0
+	defb 'ADDR   ', 0
 mt_str_test_walk:
-	defb 'WALK', 0
+	defb 'WALK   ', 0
+mt_str_fail_addr_value:
+	defb 'ADR ', '0', '0', '0', '0', 0
+mt_str_fail_exp_value:
+	defb 'EXP ', '0', '0', 0
+mt_str_fail_act_value:
+	defb 'ACT ', '0', '0', 0
