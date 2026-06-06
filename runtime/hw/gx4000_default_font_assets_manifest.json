@@ -1,0 +1,14 @@
+{
+  "outputAsm": "gx4000_default_font_assets.asm",
+  "resources": [
+    {
+      "name": "default_font",
+      "type": "font",
+      "source": "./font.png",
+      "charWidth": 4,
+      "charHeight": 5,
+      "firstChar": 32,
+      "pixelFormat": "packed_nibbles"
+    }
+  ]
+}

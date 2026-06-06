@@ -1,4 +1,4 @@
-ROOT ?= ../..
+ROOT ?= ./
 ASSEMBLER ?= $(ROOT)/scripts/assemble_with_runtime.sh
 PACKER ?= $(ROOT)/scripts/rom_packer.sh
 
@@ -9,7 +9,7 @@ all: plusmem.cpr
 	@echo "✓ Cartridge image ready: plusmem.cpr"
 	@echo ""
 
-main.bin: plusmem.asm
+plusmem.bin: plusmem.asm
 	@command -v sjasmplus >/dev/null || { \
 		echo "ERROR: sjasmplus assembler not found"; \
 		echo "Install with: brew install sjasmplus"; \
