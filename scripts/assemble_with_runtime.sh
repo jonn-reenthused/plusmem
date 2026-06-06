@@ -16,6 +16,7 @@ BOOT_ASM="${CEEPCEE_BOOT_ASM:-}"
 STAGE_EXEC_BASE_RAW="${CEEPCEE_STAGE_EXEC_BASE:-\$8000}"
 STAGE_PAYLOAD_OUTPUT="${CEEPCEE_STAGE_PAYLOAD_OUTPUT:-}"
 SYM_OUTPUT="${OUTPUT%.*}.sym"
+RUNTIME_PATH="../runtime"
 
 case "$STAGE_EXEC_BASE_RAW" in
     \$*)
@@ -58,8 +59,8 @@ if [ -z "$RUNTIME_PATH" ]; then
     DIR=$(dirname "$INPUT")
     
     for candidate in \
-        "$DIR/../../runtime/libruntime.asm" \
-        "$DIR/../../../runtime/libruntime.asm" \
+        "$DIR/../runtime/libruntime.asm" \
+        "$DIR/../runtime/libruntime.asm" \
         "$(pwd)/runtime/libruntime.asm" \
         "./runtime/libruntime.asm"
     do
