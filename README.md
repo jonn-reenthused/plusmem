@@ -8,7 +8,7 @@ This is a fairly simple memory tester for the Amstrad CPC+/GX4000.  It will reco
 
 The big caveat is it can't test the &8000-&BFFF range, I tried to make a relocator but just couldn't get it working.  I guess you can assume that if the cart doesn't run at all then that's probably where the issue is?  Or someone better at assembler can fix it.
 
-This does rely on some of the utilities I was making for my CeePCee SDK, notably the cart packer, but that's stalled and not ready for any kind of release, but there's plenty of other utils and information for making an actual cart anyway if you do want to rebuild it.
+This does rely on some of the utilities I was making for my CeePCee SDK, notably the cart packer and also my runtime modules. It's stalled and not ready for any kind of release, but it works well enough for this.
 
 Also, this uses SJASMPLUS, so you'll need that if you want to build.
 
